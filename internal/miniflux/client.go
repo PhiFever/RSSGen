@@ -178,7 +178,16 @@ func (c *Client) Import(ctx context.Context, feedID int64, article backfill.Arti
 		_, _ = io.Copy(io.Discard, resp.Body)
 		return backfill.ImportExisting, nil
 	default:
-		return 0, responseError(resp, http.MethodPost, path)
+		errorBody := readErrorBody(resp)
+		if resp.StatusCode == http.StatusBadRequest {
+			var message struct {
+				ErrorMessage string `json:"error_message"`
+			}
+			if json.Unmarshal(errorBody, &message) == nil && message.ErrorMessage == "store: entry is tombstoned" {
+				return backfill.ImportTombstoned, nil
+			}
+		}
+		return 0, responseError(resp.StatusCode, http.MethodPost, path, errorBody)
 	}
 }
 
@@ -201,7 +210,7 @@ func (c *Client) Update(ctx context.Context, entryID int64, title, content strin
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusCreated {
-		return responseError(resp, http.MethodPut, path)
+		return responseError(resp.StatusCode, http.MethodPut, path, readErrorBody(resp))
 	}
 	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
@@ -214,7 +223,7 @@ func (c *Client) getJSON(ctx context.Context, path string, target any) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return responseError(resp, http.MethodGet, path)
+		return responseError(resp.StatusCode, http.MethodGet, path, readErrorBody(resp))
 	}
 	if err := json.NewDecoder(resp.Body).Decode(target); err != nil {
 		return fmt.Errorf("解析 Miniflux 响应 %s: %w", pathWithoutQuery(path), err)
@@ -239,13 +248,17 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader) (*
 	return resp, nil
 }
 
-func responseError(resp *http.Response, method, path string) error {
+func readErrorBody(resp *http.Response) []byte {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+	return body
+}
+
+func responseError(status int, method, path string, body []byte) error {
 	diagnostic := strings.TrimSpace(string(body))
 	if diagnostic == "" {
-		return fmt.Errorf("Miniflux %s %s 返回 HTTP %d", method, pathWithoutQuery(path), resp.StatusCode)
+		return fmt.Errorf("Miniflux %s %s 返回 HTTP %d", method, pathWithoutQuery(path), status)
 	}
-	return fmt.Errorf("Miniflux %s %s 返回 HTTP %d: %s", method, pathWithoutQuery(path), resp.StatusCode, diagnostic)
+	return fmt.Errorf("Miniflux %s %s 返回 HTTP %d: %s", method, pathWithoutQuery(path), status, diagnostic)
 }
 
 func pathWithoutQuery(path string) string {

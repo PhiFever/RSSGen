@@ -902,3 +902,29 @@ func TestRunCancellationFinishesOnlyCurrentItem(t *testing.T) {
 		t.Fatalf("imports=%v result=%+v err=%v", destination.imported, result, err)
 	}
 }
+
+func TestRunExecuteContinuesAfterTombstone(t *testing.T) {
+	source := &fakeSource{
+		candidates:  []Candidate{{ID: "first"}, {ID: "second"}, {ID: "third"}},
+		detailErrs:  map[string][]error{},
+		commentErrs: map[string][]error{},
+	}
+	destination := &fakeDestination{
+		feed:           Feed{ID: 42, FeedURL: "http://rssgen/feed/afdian/alice"},
+		importErrs:     map[string][]error{},
+		importOutcomes: map[string]ImportOutcome{"first": ImportTombstoned},
+	}
+	result, err := Run(context.Background(), Request{Action: ActionExecute, FeedID: 42}, Dependencies{
+		Source: source, Destination: destination, Wait: noWait,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, article := range destination.imported {
+		ids = append(ids, article.ExternalID)
+	}
+	if !reflect.DeepEqual(ids, []string{"first", "second", "third"}) || result.Imported != 2 || result.Tombstoned != 1 {
+		t.Fatalf("导入顺序 = %v，结果 = %+v", ids, result)
+	}
+}

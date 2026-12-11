@@ -305,9 +305,9 @@ func printBackfillResult(output io.Writer, action backfill.Action, dryRun bool, 
 				failure.EntryID, failure.CandidateID, failure.URL, failure.Operation, failure.Err)
 		}
 	} else {
-		_, _ = fmt.Fprintf(output, "feed_id=%d source_id=%s scanned=%d existing=%d missing=%d duplicates=%d imported=%d duplicate_imports=%d comment_failures=%d\n",
+		_, _ = fmt.Fprintf(output, "feed_id=%d source_id=%s scanned=%d existing=%d missing=%d duplicates=%d imported=%d duplicate_imports=%d tombstoned=%d comment_failures=%d\n",
 			result.Feed.ID, result.SourceID, result.Scanned, result.Existing, result.Missing,
-			result.DuplicateCandidates, result.Imported, result.DuplicateImports, result.CommentFailures)
+			result.DuplicateCandidates, result.Imported, result.DuplicateImports, result.Tombstoned, result.CommentFailures)
 		if len(result.MissingByCategory) > 0 {
 			categories := make([]string, 0, len(result.MissingByCategory))
 			for category := range result.MissingByCategory {

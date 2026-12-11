@@ -107,12 +107,13 @@ type Article struct {
 	ExternalID  string
 }
 
-// ImportOutcome 区分 Miniflux 新建条目和重复条目响应。
+// ImportOutcome 记录 Miniflux 的条目导入结果。
 type ImportOutcome int
 
 const (
 	ImportCreated ImportOutcome = iota + 1
 	ImportExisting
+	ImportTombstoned
 )
 
 // Source 是历史内容源的内部接缝。
@@ -178,6 +179,7 @@ type Result struct {
 	ScanTruncated       bool
 	ScanInterrupted     bool
 	Skipped             []SkippedCandidate // 数据源跳过的残缺条目。
+	Tombstoned          int                // Miniflux 因墓碑拒绝导入、已跳过的条目数。
 }
 
 // WaitFunc 让测试可以确定性地替换重试等待。
@@ -429,12 +431,15 @@ func Run(ctx context.Context, req Request, deps Dependencies) (Result, error) {
 			case ImportExisting:
 				result.DuplicateImports++
 				outcomeName = "existing"
+			case ImportTombstoned:
+				result.Tombstoned++
+				outcomeName = "tombstoned"
 			default:
 				return fmt.Errorf("导入文章 %s: 未知导入结果 %d", candidate.ID, outcome)
 			}
 			reportProgress(deps.Progress, "缺失条目处理完成",
 				"page", pageNumber, "current", current, "total", len(missing), "post_id", candidate.ID, "outcome", outcomeName,
-				"imported", result.Imported, "duplicate_imports", result.DuplicateImports,
+				"imported", result.Imported, "duplicate_imports", result.DuplicateImports, "tombstoned", result.Tombstoned,
 				"comment_failures", result.CommentFailures)
 		}
 

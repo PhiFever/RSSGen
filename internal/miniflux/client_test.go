@@ -223,3 +223,32 @@ func TestClientUpdateRejectsEmptyContent(t *testing.T) {
 		t.Fatalf("空正文必须可察觉：%v", err)
 	}
 }
+
+func importBadRequest(t *testing.T, body string) (backfill.ImportOutcome, error) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+	client, err := New(server.URL, "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client.Import(context.Background(), 42, backfill.Article{})
+}
+
+func TestClientImportTombstoned(t *testing.T) {
+	outcome, err := importBadRequest(t, `{"error_message":"store: entry is tombstoned"}`)
+	if err != nil || outcome != backfill.ImportTombstoned {
+		t.Fatalf("Import = %v, %v", outcome, err)
+	}
+}
+
+func TestClientImportNonTombstoneBadRequest(t *testing.T) {
+	const body = `{"error_message":"The URL is required"}`
+	_, err := importBadRequest(t, body)
+	if err == nil || err.Error() != "Miniflux POST /feeds/42/entries/import 返回 HTTP 400: "+body {
+		t.Fatalf("Import error = %v", err)
+	}
+}
