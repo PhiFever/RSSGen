@@ -84,7 +84,7 @@ Feed XML 缓存键包含规范化后的输出变体：`route/path?format=atom&li
 
 ## 注意事项
 
-- 架构评审与待办清单（已知 bug、重构计划、执行顺序）见 `docs/architecture-review.md`，改动核心流程前先核对相关条目，完成后更新条目状态
+- 架构评审与待办清单（已知 bug、重构计划）见 `docs/architecture-review.md`，改动核心流程前先核对相关条目，完成后直接删除该条目（历史见 git）
 - 所有文档和代码注释使用简体中文
 - 审查 diff 时按 `CODING_STANDARDS.md` 逐条核对
 - Dockerfile 需兼容 ARM64 架构
