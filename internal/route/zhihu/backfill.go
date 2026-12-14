@@ -19,11 +19,12 @@ type BackfillSource struct {
 	maxItems               int
 	startOffset            int64
 	stopAfter              int64
+	routeConfig            config.RouteConfig
 }
 
 // NewBackfillSource 创建串行且限速的知乎历史适配器。
 // maxItems 为 0 表示不限制；知乎动态流不会自然收敛，无上限扫描等于上千次上游请求。
-func NewBackfillSource(cookie string, requestInterval time.Duration, includeSelfInteraction bool, maxItems int, startOffset, stopAfter int64) (*BackfillSource, error) {
+func NewBackfillSource(cookie string, requestInterval time.Duration, includeSelfInteraction bool, maxItems int, startOffset, stopAfter int64, routeConfig config.RouteConfig) (*BackfillSource, error) {
 	if err := backfill.ValidateRequestInterval(requestInterval); err != nil {
 		return nil, err
 	}
@@ -39,19 +40,18 @@ func NewBackfillSource(cookie string, requestInterval time.Duration, includeSelf
 			return nil, err
 		}
 	}
-	return &BackfillSource{route: r, includeSelfInteraction: includeSelfInteraction, maxItems: maxItems, startOffset: startOffset, stopAfter: stopAfter}, nil
+	return &BackfillSource{route: r, includeSelfInteraction: includeSelfInteraction, maxItems: maxItems, startOffset: startOffset, stopAfter: stopAfter, routeConfig: routeConfig}, nil
 }
 
-var defaultBackfillCategories = []string{TypeAnswer, TypeArticle, TypePin}
-
-// FeedIdentity 保留 feed URL 中的类别过滤；URL 未指定时回落到仅创作类。
+// FeedIdentity 优先使用 URL 指定的类别，其次查 feed 和路由配置，都未指定时不过滤。
 func (s *BackfillSource) FeedIdentity(feedURL string) (backfill.Identity, error) {
 	identity, err := backfill.FeedIdentityFromURL(feedURL, "zhihu")
 	if err != nil {
 		return identity, err
 	}
 	if len(identity.Categories) == 0 {
-		identity.Categories = append([]string(nil), defaultBackfillCategories...)
+		include := s.routeConfig.FeedInclude(identity.SourceID)
+		identity.Categories = backfill.ParseCategories(strings.Join(include, ","))
 	}
 	return identity, nil
 }

@@ -188,18 +188,12 @@ func (p *Pipeline) normalizeOptions(routeName string, pathParams []string, opts 
 		return opts
 	}
 
-	rc := p.routesConfig[routeName]
+	var feedID string
 	if len(pathParams) > 0 {
-		feedID := pathParams[0]
-		for _, fc := range rc.Feeds {
-			if fc.UserID == feedID && len(fc.Include) > 0 {
-				opts.Include = fc.Include
-				return route.NormalizeFetchOptions(opts)
-			}
-		}
+		feedID = pathParams[0]
 	}
-	if len(rc.DefaultInclude) > 0 {
-		opts.Include = rc.DefaultInclude
+	if include := p.routesConfig[routeName].FeedInclude(feedID); len(include) > 0 {
+		opts.Include = include
 		return route.NormalizeFetchOptions(opts)
 	}
 	return opts

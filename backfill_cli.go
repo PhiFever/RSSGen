@@ -38,7 +38,7 @@ var backfillSources = map[string]backfillSourceSpec{
 	"zhihu": {
 		ownFlags: []string{"include", "include-self-interaction", "max-items", "start-before", "stop-after"},
 		newSource: func(cfg backfillCLIConfig) (backfill.Source, error) {
-			return zhihu.NewBackfillSource(cfg.sourceCookie, cfg.requestInterval, cfg.includeSelfInteraction, cfg.maxItems, cfg.startBefore, cfg.stopAfter)
+			return zhihu.NewBackfillSource(cfg.sourceCookie, cfg.requestInterval, cfg.includeSelfInteraction, cfg.maxItems, cfg.startBefore, cfg.stopAfter, cfg.routeConfig)
 		},
 	},
 }
@@ -107,7 +107,7 @@ func backfillScanFlags() []cli.Flag {
 		&cli.Int64Flag{Name: "feed-id", Usage: "目标 Miniflux feed 的 ID", Required: true},
 		&cli.BoolFlag{Name: "dry-run", Usage: "只扫描并对账，不写入 Miniflux"},
 		&cli.StringFlag{Name: "include", Usage: "覆盖 feed URL 中 include 的类别，逗号分隔（仅知乎）；可选值：" + strings.Join(zhihu.KnownBackfillCategories(), ", ")},
-		&cli.BoolFlag{Name: "include-self-interaction", Usage: "保留作者对自己内容的赞同和收藏（仅知乎）"},
+		&cli.BoolFlag{Name: "include-self-interaction", Usage: "保留作者对自己内容的赞同和收藏（仅知乎）；不传时沿用 routes.zhihu.include_self_interaction"},
 		&cli.StringFlag{Name: "start-before", Usage: "扫描上界：毫秒游标或日期（YYYY-MM-DD / RFC3339，仅知乎）"},
 		&cli.StringFlag{Name: "stop-after", Usage: "扫描下界（包含）：毫秒游标或日期（YYYY-MM-DD / RFC3339，仅知乎）"},
 		&cli.IntFlag{
@@ -145,6 +145,7 @@ type backfillCLIConfig struct {
 	minifluxToken          string
 	sourceCookie           string
 	entryID                int64
+	routeConfig            config.RouteConfig
 }
 
 func backfillConfigFromCommand(cmd *cli.Command) (backfillCLIConfig, error) {
@@ -221,8 +222,9 @@ func backfillConfigFromCommand(cmd *cli.Command) (backfillCLIConfig, error) {
 			return cfg, fmt.Errorf("配置文件 %s: %s 不能为空", cfg.configPath, field.name)
 		}
 	}
+	cfg.routeConfig = c.Routes[cfg.source]
 	if cfg.action != backfill.ActionList {
-		cfg.sourceCookie = strings.TrimSpace(c.Routes[cfg.source].Cookie)
+		cfg.sourceCookie = strings.TrimSpace(cfg.routeConfig.Cookie)
 		if cfg.sourceCookie == "" {
 			return cfg, fmt.Errorf("配置文件 %s: routes.%s.cookie 不能为空", cfg.configPath, cfg.source)
 		}
@@ -238,7 +240,11 @@ func backfillConfigFromCommand(cmd *cli.Command) (backfillCLIConfig, error) {
 		c.Media.Immich.APIURL = strings.TrimRight(apiURL, "/")
 	}
 	cfg.mediaConfig = c.Media
-	cfg.archiveRoute = config.ResolveRoute(c.Scraper, c.Routes[cfg.source])
+	cfg.archiveRoute = config.ResolveRoute(c.Scraper, cfg.routeConfig)
+	// 与 RSS 路径一致：未显式传参时沿用路由配置。
+	if !cmd.IsSet("include-self-interaction") {
+		cfg.includeSelfInteraction = cfg.archiveRoute.IncludeSelfInteraction
+	}
 	return cfg, nil
 }
 

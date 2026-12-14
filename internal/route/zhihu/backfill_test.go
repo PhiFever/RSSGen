@@ -110,12 +110,13 @@ func TestBackfillDiscoverAllPages(t *testing.T) {
 		t.Fatalf("progress=%v", pages)
 	}
 
-	// 用同一组完整分页验证 dry-run 的现有条目和缺失统计。feed URL 未带 include，
-	// 默认只回填创作类，12 条候选里那条 unknown_type 因此不计入。
+	// 用同一组完整分页验证 dry-run 统计。路由只订阅文章，排除 unknown_type。
+	source := newBackfillTestSource()
+	source.routeConfig.DefaultInclude = []string{TypeArticle}
 	requests = 0
 	destination := &backfillTestDestination{entries: []backfill.Entry{{URL: "https://zhuanlan.zhihu.com/p/0"}}}
 	result, err := backfill.Run(context.Background(), backfill.Request{Action: backfill.ActionExecute, DryRun: true, FeedID: 1}, backfill.Dependencies{
-		Source: newBackfillTestSource(), Destination: destination,
+		Source: source, Destination: destination,
 	})
 	if err != nil || requests != 3 || result.Scanned != 11 || result.Existing != 1 || result.Missing != 10 || !reflect.DeepEqual(result.MissingByCategory, map[string]int{"article": 10}) || len(destination.imported) != 0 {
 		t.Fatalf("dry-run result=%+v requests=%d err=%v imports=%v", result, requests, err, destination.imported)
@@ -221,17 +222,17 @@ func TestBackfillSelfInteraction(t *testing.T) {
 }
 
 func TestBackfillConstructionIdentityAndNoOpMethods(t *testing.T) {
-	if _, err := NewBackfillSource(`d_c0="abc";`, time.Second-time.Millisecond, false, 0, 0, 0); err == nil {
+	if _, err := NewBackfillSource(`d_c0="abc";`, time.Second-time.Millisecond, false, 0, 0, 0, config.RouteConfig{}); err == nil {
 		t.Fatal("interval below one second must fail")
 	}
-	if _, err := NewBackfillSource(`d_c0="abc";`, time.Second, false, -1, 0, 0); err == nil {
+	if _, err := NewBackfillSource(`d_c0="abc";`, time.Second, false, -1, 0, 0, config.RouteConfig{}); err == nil {
 		t.Fatal("negative max items must fail")
 	}
-	if _, err := NewBackfillSource("other=secret", time.Second, false, 0, 0, 0); err == nil || !strings.Contains(err.Error(), "d_c0") || strings.Contains(err.Error(), "secret") {
+	if _, err := NewBackfillSource("other=secret", time.Second, false, 0, 0, 0, config.RouteConfig{}); err == nil || !strings.Contains(err.Error(), "d_c0") || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("missing d_c0 error=%v", err)
 	}
 	for _, cookie := range []string{"", `d_c0="abc";`} {
-		source, err := NewBackfillSource(cookie, time.Second, false, 0, 0, 0)
+		source, err := NewBackfillSource(cookie, time.Second, false, 0, 0, 0, config.RouteConfig{})
 		if err != nil {
 			t.Fatalf("NewBackfillSource: %v", err)
 		}
@@ -239,9 +240,8 @@ func TestBackfillConstructionIdentityAndNoOpMethods(t *testing.T) {
 		if err != nil || identity.SourceID != "alice" || !reflect.DeepEqual(identity.Categories, []string{"answer", "voteup_answer"}) {
 			t.Fatalf("identity=%+v err=%v", identity, err)
 		}
-		// feed URL 未带 include 时回落到创作类，而不是不过滤。
 		bare, err := source.FeedIdentity("http://rssgen/feed/zhihu/alice")
-		if err != nil || !reflect.DeepEqual(bare.Categories, []string{TypeAnswer, TypeArticle, TypePin}) {
+		if err != nil || len(bare.Categories) != 0 {
 			t.Fatalf("默认类别 identity=%+v err=%v", bare, err)
 		}
 		want := []string{TypeAnswer, TypeArticle, TypePin, TypeCollectedAnswer, TypeCollectedArticle, TypeCollectedPin, TypeVoteupAnswer, TypeVoteupArticle, TypeFollowedQuestion, TypeFollowedCollection, TypeVoteupPin, TypeAskedQuestion}
@@ -253,6 +253,29 @@ func TestBackfillConstructionIdentityAndNoOpMethods(t *testing.T) {
 		}
 		if body, err := source.Comments(context.Background(), backfill.Candidate{}); err != nil || body != "" {
 			t.Fatalf("Comments=%q, %v", body, err)
+		}
+	}
+}
+
+func TestBackfillFeedIdentityConfiguredInclude(t *testing.T) {
+	source, err := NewBackfillSource("", time.Second, false, 0, 0, 0, config.RouteConfig{
+		Feeds:          []config.FeedConfig{{UserID: "alice", Include: []string{TypePin, TypeAnswer, TypePin}}},
+		DefaultInclude: []string{TypeArticle},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		path string
+		want []string
+	}{
+		{"alice", []string{TypeAnswer, TypePin}},
+		{"bob", []string{TypeArticle}},
+		{"alice?include=voteup_answer", []string{TypeVoteupAnswer}},
+	} {
+		identity, err := source.FeedIdentity("http://rssgen/feed/zhihu/" + tt.path)
+		if err != nil || !reflect.DeepEqual(identity.Categories, tt.want) {
+			t.Fatalf("%s: categories=%v want=%v err=%v", tt.path, identity.Categories, tt.want, err)
 		}
 	}
 }
@@ -303,7 +326,8 @@ func TestBackfillImportsEmptyAndInlineContentAndSkipsUnknownType(t *testing.T) {
 	withZhihuTestHost(t, server.URL)
 	source := newBackfillTestSource()
 	destination := &backfillTestDestination{}
-	// 默认类别不含 unknown_type，第三条被过滤；前两条的索引仍与 activities 对齐。
+	// 配置只回填文章和回答，过滤第三条 unknown_type。
+	source.routeConfig.DefaultInclude = []string{TypeArticle, TypeAnswer}
 	result, err := backfill.Run(context.Background(), backfill.Request{Action: backfill.ActionExecute, FeedID: 1}, backfill.Dependencies{Source: source, Destination: destination})
 	if err != nil || result.Imported != 2 || result.Scanned != 2 || len(result.Warnings) != 0 || len(destination.imported) != 2 {
 		t.Fatalf("result=%+v err=%v imports=%+v", result, err, destination.imported)
@@ -421,7 +445,7 @@ func TestBackfillDiscoverStopAfter(t *testing.T) {
 			defer server.Close()
 			serverURL = server.URL
 			withZhihuTestHost(t, server.URL)
-			source, err := NewBackfillSource(`d_c0="abc";`, time.Second, false, 0, 0, tt.stopAfter)
+			source, err := NewBackfillSource(`d_c0="abc";`, time.Second, false, 0, 0, tt.stopAfter, config.RouteConfig{})
 			if err != nil {
 				t.Fatal(err)
 			}

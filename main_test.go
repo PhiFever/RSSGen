@@ -962,6 +962,19 @@ func TestBackfillCommandBuildsZhihuConfig(t *testing.T) {
 	}
 }
 
+func TestBackfillCommandSelfInteractionFollowsConfig(t *testing.T) {
+	configYAML := testBackfillConfig + "    include_self_interaction: true\n"
+	base := []string{"execute", "--source", "zhihu", "--feed-id", "1"}
+	cfg, err := runBackfillCommandForTest(t, base, configYAML)
+	if err != nil || !cfg.includeSelfInteraction {
+		t.Fatalf("未传参数时应沿用配置: self=%v err=%v", cfg.includeSelfInteraction, err)
+	}
+	cfg, err = runBackfillCommandForTest(t, append(base, "--include-self-interaction=false"), configYAML)
+	if err != nil || cfg.includeSelfInteraction {
+		t.Fatalf("显式参数应覆盖配置: self=%v err=%v", cfg.includeSelfInteraction, err)
+	}
+}
+
 func TestBackfillCommandRequiresZhihuCookieExceptList(t *testing.T) {
 	noCookie := func(minifluxURL string) string {
 		return "backfill:\n  miniflux_url: " + minifluxURL + "\n  miniflux_api_token: token\n"

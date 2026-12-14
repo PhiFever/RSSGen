@@ -107,6 +107,21 @@ type RouteConfig struct {
 	IncludeSelfInteraction *bool        `yaml:"include_self_interaction,omitempty"`
 }
 
+// FeedInclude 优先使用匹配 feed 的非空类别列表，其次使用路由默认类别，都未配置时返回 nil。
+func (rc RouteConfig) FeedInclude(feedID string) []string {
+	if feedID != "" {
+		for _, fc := range rc.Feeds {
+			if fc.UserID == feedID && len(fc.Include) > 0 {
+				return fc.Include
+			}
+		}
+	}
+	if len(rc.DefaultInclude) > 0 {
+		return rc.DefaultInclude
+	}
+	return nil
+}
+
 // NeedsScheduling 判断路由是否需要后台调度（启动预热或定时刷新）。
 func (rc RouteConfig) NeedsScheduling() bool {
 	return rc.Enabled && (rc.PreheatOnStartup || rc.RefreshInterval > 0)
