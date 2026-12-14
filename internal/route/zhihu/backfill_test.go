@@ -416,10 +416,12 @@ func TestBackfillDiscoverStopAfter(t *testing.T) {
 	for _, tt := range []struct {
 		name                    string
 		stopAfter               int64
+		sticky                  bool
 		wantItems, wantRequests int
 	}{
-		{"页内裁剪并停止", 1781935272669, 2, 1},
-		{"零下界保持完整扫描", 0, 5, 2},
+		{"页内裁剪并停止", 1781935272669, false, 2, 1},
+		{"跳过早于下界的置顶动态", 1781935272669, true, 2, 1},
+		{"零下界保持完整扫描", 0, false, 5, 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			requests := 0
@@ -433,6 +435,11 @@ func TestBackfillDiscoverStopAfter(t *testing.T) {
 						act.ID = zhihuID(cursor)
 						act.Target.CreatedTime = 1
 						data = append(data, act)
+					}
+					if tt.sticky {
+						sticky := data[3]
+						sticky.IsSticky = true
+						data = append([]zhihuActivity{sticky}, data[:3]...)
 					}
 				} else {
 					// 零下界时继续接纳没有动态游标的既有格式。

@@ -116,6 +116,8 @@ type zhihuActivity struct {
 	CreatedTime float64         `json:"created_time"`
 	Actor       *zhihuPerson    `json:"actor"`
 	Raw         json.RawMessage `json:"-"`
+	// IsSticky 标记置顶动态，其位置不代表时间顺序。
+	IsSticky bool `json:"is_sticky"`
 }
 
 type zhihuTarget struct {
@@ -308,6 +310,7 @@ func incompleteActivity(act zhihuActivity) bool {
 
 // fetchActivitiesPaged 翻页拉取动态。limit <= 0 表示不设上限，翻到上游自然结束。
 // stopAfter 为零时不设下界，否则保留动态游标大于等于下界的条目。
+// 置顶动态不参与下界判断，早于下界的置顶动态直接丢弃。
 func (r *Route) fetchActivitiesPaged(ctx context.Context, userID string, limit int, startOffset, stopAfter int64, onPage func(activityPage) error) ([]zhihuActivity, error) {
 	dC0, err := r.getDC0()
 	if err != nil {
@@ -405,17 +408,20 @@ func (r *Route) fetchActivitiesPaged(ctx context.Context, userID string, limit i
 
 		reachedLowerBound := false
 		if stopAfter != 0 {
+			kept := data.Data[:0]
 			for i, act := range data.Data {
 				offset, err := strconv.ParseInt(string(act.ID), 10, 64)
 				if err != nil || offset <= 0 {
 					return activities, fmt.Errorf("知乎第 %d 页第 %d 条动态游标无效: %q", page+1, i+1, act.ID)
 				}
-				if offset < stopAfter {
-					data.Data = data.Data[:i]
+				if offset >= stopAfter {
+					kept = append(kept, act)
+				} else if !act.IsSticky {
 					reachedLowerBound = true
 					break
 				}
 			}
+			data.Data = kept
 		}
 		if limit > 0 && len(data.Data) > limit-len(activities) {
 			data.Data = data.Data[:limit-len(activities)]
