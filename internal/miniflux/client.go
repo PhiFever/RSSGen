@@ -179,12 +179,16 @@ func (c *Client) Import(ctx context.Context, feedID int64, article backfill.Arti
 		return backfill.ImportExisting, nil
 	default:
 		errorBody := readErrorBody(resp)
-		if resp.StatusCode == http.StatusBadRequest {
-			var message struct {
-				ErrorMessage string `json:"error_message"`
-			}
-			if json.Unmarshal(errorBody, &message) == nil && message.ErrorMessage == "store: entry is tombstoned" {
+		var message struct {
+			ErrorMessage string `json:"error_message"`
+		}
+		if json.Unmarshal(errorBody, &message) == nil {
+			if resp.StatusCode == http.StatusBadRequest && message.ErrorMessage == "store: entry is tombstoned" {
 				return backfill.ImportTombstoned, nil
+			}
+			// 上次请求已写入但客户端超时，重试时 Miniflux 并发检查失效，撞上唯一约束说明条目已在 feed 中。
+			if resp.StatusCode == http.StatusInternalServerError && strings.Contains(message.ErrorMessage, "entries_feed_id_hash_key") {
+				return backfill.ImportExisting, nil
 			}
 		}
 		return 0, responseError(resp.StatusCode, http.MethodPost, path, errorBody)

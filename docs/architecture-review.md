@@ -8,14 +8,6 @@
 
 背景：Miniflux 默认清理任务会物理删除入库超过 60 天的已读条目和超过 180 天的未读条目，删除时往 `entry_tombstones` 写入 `(feed_id, hash)`。生产环境此前一直开着默认清理，已删掉 5027 条，其中 3451 条来自 RSSGen 的 feed。2026-12-11 已在 compose 中设置 `CLEANUP_ARCHIVE_READ_DAYS=-1`、`CLEANUP_ARCHIVE_UNREAD_DAYS=-1` 关闭清理。同一天按屏蔽规则手动删除了 85 号 feed（知乎 canglimo）的 353 条商单并写了墓碑，这批墓碑的 `deleted_at` 都是 `2026-12-11 06:15:22.327554+00`，可以凭这个时间和 feed 认出来。当晚对 RSSGen 的 feed 删掉清理留下的墓碑、重跑回填，找回了大部分条目；85 号随之恢复回来的 142 条商单又按同一组屏蔽规则删除并写了墓碑。现在 RSSGen feed 的墓碑只剩 85 号这 495 条主动删除的。
 
-### 11. 导入超时后重试会撞唯一约束，中止整次回填 【Worth exploring】
-
-涉及：`internal/backfill/backfill.go`（`retryValue` 包住 `Destination.Import`）、`internal/miniflux/client.go`（HTTP 客户端 30 秒超时）
-
-摩擦：2026-12-11 恢复 79 号 feed 时，一次 Entry Import 超过 30 秒没返回，客户端超时后重试。第一次请求其实已经写入（条目 62405），重试时 Miniflux 返回 HTTP 500，`pq: duplicate key value violates unique constraint "entries_feed_id_hash_key"`，回填随即中止。导入不是幂等请求，对它做盲重试就会这样。重跑原命令能恢复（这条会被对账识别为已存在），所以只影响无人值守的批量回填。
-
-方向：二选一。重试导入前先按 URL 查一次该条目是否已在 feed 里；或者把这种唯一约束冲突的 500 识别为 `ImportExisting`。Miniflux 第一次请求为什么会超过 30 秒还没查。同一天 50 号 feed 又碰到一次。
-
 ### 12. 首页置顶动态让 `--stop-after` 在第一条就停 【Worth exploring】
 
 涉及：`internal/route/zhihu/zhihu.go`（`fetchActivitiesPaged` 里按 `stopAfter` 截断的循环）

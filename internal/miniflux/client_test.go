@@ -224,10 +224,10 @@ func TestClientUpdateRejectsEmptyContent(t *testing.T) {
 	}
 }
 
-func importBadRequest(t *testing.T, body string) (backfill.ImportOutcome, error) {
+func importWithErrorResponse(t *testing.T, status int, body string) (backfill.ImportOutcome, error) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
+		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
 	}))
 	defer server.Close()
@@ -239,7 +239,7 @@ func importBadRequest(t *testing.T, body string) (backfill.ImportOutcome, error)
 }
 
 func TestClientImportTombstoned(t *testing.T) {
-	outcome, err := importBadRequest(t, `{"error_message":"store: entry is tombstoned"}`)
+	outcome, err := importWithErrorResponse(t, http.StatusBadRequest, `{"error_message":"store: entry is tombstoned"}`)
 	if err != nil || outcome != backfill.ImportTombstoned {
 		t.Fatalf("Import = %v, %v", outcome, err)
 	}
@@ -247,8 +247,23 @@ func TestClientImportTombstoned(t *testing.T) {
 
 func TestClientImportNonTombstoneBadRequest(t *testing.T) {
 	const body = `{"error_message":"The URL is required"}`
-	_, err := importBadRequest(t, body)
+	_, err := importWithErrorResponse(t, http.StatusBadRequest, body)
 	if err == nil || err.Error() != "Miniflux POST /feeds/42/entries/import 返回 HTTP 400: "+body {
 		t.Fatalf("Import error = %v", err)
+	}
+}
+
+func TestClientImportDuplicateKey(t *testing.T) {
+	const body = `{"error_message":"pq: duplicate key value violates unique constraint \"entries_feed_id_hash_key\""}`
+	outcome, err := importWithErrorResponse(t, http.StatusInternalServerError, body)
+	if err != nil || outcome != backfill.ImportExisting {
+		t.Fatalf("Import = %v, %v", outcome, err)
+	}
+}
+
+func TestClientImportOtherServerError(t *testing.T) {
+	_, err := importWithErrorResponse(t, http.StatusInternalServerError, `{"error_message":"database unavailable"}`)
+	if err == nil {
+		t.Fatal("其他 HTTP 500 应返回错误")
 	}
 }
